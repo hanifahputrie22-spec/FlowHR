@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistem HR Homecare End-to-End - v10.5 Clear Canvas</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/interactjs/dist/interact.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    
+    <style>
+        html, body {
+            height: auto;
+            min-height: 100%;
+            background-color: #f8fafc;
+            overflow-x: hidden;
+        }
+
+        /* Komponen Utama Alur */
+        .flow-node {
+            position: absolute;
+            touch-action: none;
+            user-select: none;
+            cursor: move;
+            min-width: 140px;
+            min-height: 55px;
+            width: 220px;
+            height: auto;
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+            border-width: 2px;
+            z-index: 10;
+            box-sizing: border-box;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+        
+        .flow-node:hover {
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.08);
+        }
+
+        /* Toolbar Mikro & Sangat Tipis (Hanya Muncul Transparan Saat Hover) */
+        .node-actions {
+            display: none;
+            position: absolute;
+            top: -20px;
+            right: 4px;
+            gap: 6px;
+            z-index: 50;
+            opacity: 0.6;
+            transition: opacity 0.15s ease;
+        }
+        .node-actions:hover {
+            opacity: 1;
+        }
+        .node-actions button {
+            font-size: 11px !important;
+            padding: 2px;
+            line-height: 1;
+        }
+
+        .flow-node:hover .node-actions, .swimlane-header-col:hover .node-actions {
+            display: flex;
+        }
+        
+        /* Tema Warna Simbol */
+        .fc-terminal { border-radius: 9999px; background-color: #0f172a; color: #f8fafc; border-color: #020617; font-weight: 700; }
+        .fc-process { border-radius: 10px; background-color: #ffffff; border-color: #10b981; color: #064e3b; }
+        .fc-decision { border-radius: 12px; background-color: #fffbeb; border-color: #f59e0b; color: #78350f; font-weight: 600; }
+        .fc-document { border-radius: 4px 4px 16px 16px; background-color: #f0fdfa; border-color: #14b8a6; color: #115e59; }
+        
+        /* Tampilan di Editor: Menggunakan bulatan putih tipis */
+        .fc-arrow { 
+            background-color: #ffffff !important; 
+            border: 2px solid #cbd5e1 !important; 
+            border-radius: 9999px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05) !important; 
+            font-size: 16px; 
+            color: #475569; 
+            min-width: 45px !important; 
+            min-height: 45px !important; 
+            width: 45px !important; 
+            height: 45px !important; 
+            padding: 0px; 
+            z-index: 5; 
+        }
+        .fc-arrow:hover { border-color: #94a3b8 !important; color: #1e293b; }
+        
+        /* Layout Pembungkus & Kanvas */
+        #canvas-wrapper {
+            width: 100%;
+            overflow: auto;
+            border: 1px solid #e2e8f0;
+            border-radius: 1rem;
+            background-color: #ffffff;
+        }
+
+        #canvas {
+            width: 1100px;
+            min-height: 4700px;
+            height: auto;
+            background-color: #ffffff;
+            background-image: radial-gradient(#e2e8f0 1.5px, transparent 1.5px);
+            background-size: 30px 30px;
+            position: relative;
+            padding-bottom: 400px;
+        }
+        
+        #swimlane-lines-container {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            display: flex;
+            pointer-events: none;
+            z-index: 0;
+        }
+        
+        [contenteditable="true"]:focus {
+            outline: 2px dashed #3b82f6;
+            background-color: #f0fdf4 !important;
+            border-radius: 4px;
+        }
+
+        .swimlane-header-col {
+            position: relative;
+            box-sizing: border-box;
+        }
+
+        /* Mode Ekspor Gambar & PDF (Menghilangkan total bulatan & border panah) */
+        .exporting .node-actions { display: none !important; }
+        .exporting .fc-arrow {
+            background-color: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+            color: #64748b !important;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 font-sans antialiased text-slate-800 flex flex-col min-h-screen">
+
+    <header class="bg-gradient-to-r from-slate-900 via-slate-950 to-indigo-950 text-white p-4 lg:p-5 shadow-xl flex flex-col sm:flex-row justify-between items-center sticky top-0 z-50 gap-4">
+        <div>
+            <h1 class="text-xl lg:text-2xl font-black tracking-tight flex items-center gap-2">
+                <i class="fa-solid fa-network-wired text-emerald-400"></i> Sistem HR Homecare Terintegrasi <span class="text-[10px] bg-emerald-500/20 border border-emerald-500 text-emerald-300 px-2 py-0.5 rounded-full font-normal">v10.5</span>
+            </h1>
+            <p class="text-[11px] text-slate-300 mt-0.5">Sistem SOP: Fitur hapus total flow saat melakukan reset ke default kanvas kosong.</p>
+        </div>
+        <div class="flex flex-wrap gap-2 justify-end w-full sm:w-auto">
+            <button onclick="undo()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-lg shadow border border-slate-700 transition flex items-center gap-1.5" title="Batalkan aksi terakhir (Undo)">
+                <i class="fa-solid fa-arrow-rotate-left"></i> Undo
+            </button>
+            <button onclick="saveToLocalStorage()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-lg shadow transition flex items-center gap-1.5">
+                <i class="fa-solid fa-floppy-disk"></i> Simpan Progres
+            </button>
+            <button onclick="downloadPDF()" class="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-white font-bold text-xs rounded-lg shadow transition flex items-center gap-1.5" title="Unduh format dokumen PDF Multi-Halaman A4">
+                <i class="fa-solid fa-file-pdf"></i> Unduh PDF (A4)
+            </button>
+            <button onclick="downloadCanvas()" class="px-4 py-2 bg-slate-700 hover:bg-slate-600 text-white font-bold text-xs rounded-lg shadow transition flex items-center gap-1.5" title="Unduh gambar PNG Panjang">
+                <i class="fa-solid fa-file-image"></i> Unduh PNG
+            </button>
+        </div>
+    </header>
+
+    <div class="flex flex-col lg:flex-row flex-grow">
+        
+        <aside class="w-full lg:w-64 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 p-4 lg:sticky lg:top-20 h-auto lg:h-[calc(100vh-5rem)] overflow-y-auto flex flex-col gap-4 z-40 shadow-sm">
+            <div>
+                <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Manajemen Kolom</h3>
+                <button onclick="createNewSwimlane()" class="w-full p-2 bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs rounded-lg font-bold hover:bg-indigo-100 transition flex items-center justify-center gap-1.5 shadow-sm">
+                    <i class="fa-solid fa-columns"></i> Tambah Kolom Baru
+                </button>
+            </div>
+            <hr class="border-slate-150">
+            <div>
+                <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Tambah Simbol Baru</h3>
+                <div class="grid grid-cols-2 lg:grid-cols-1 gap-2">
+                    <button onclick="createNewNode('fc-terminal', 'Mulai / Selesai')" class="p-2 bg-slate-900 text-white text-xs rounded-full font-bold hover:bg-slate-800 transition shadow-sm">Terminal (Oval)</button>
+                    <button onclick="createNewNode('fc-process', 'Proses Baru')" class="p-2 bg-white text-emerald-800 border-2 border-emerald-500 text-xs rounded-lg font-semibold hover:bg-emerald-50 transition shadow-sm">Proses (Kotak)</button>
+                    <button onclick="createNewNode('fc-decision', 'Keputusan?')" class="p-2 bg-amber-50 text-amber-800 border-2 border-amber-500 text-xs rounded-xl font-semibold hover:bg-amber-100 transition shadow-sm">Keputusan</button>
+                    <button onclick="createNewNode('fc-document', 'Dokumen Baru')" class="p-2 bg-teal-50 text-teal-800 border-2 border-teal-500 text-xs rounded-b-xl font-semibold hover:bg-teal-100 transition shadow-sm">Dokumen</button>
+                </div>
+            </div>
+            <hr class="border-slate-150">
+            <div>
+                <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Tambah Konektor Panah</h3>
+                <div class="grid grid-cols-4 lg:grid-cols-2 gap-2">
+                    <button onclick="createNewNode('fc-arrow', '▼')" class="p-2 bg-slate-100 text-slate-700 rounded text-xs font-bold hover:bg-slate-200 transition border border-slate-300">Bawah (▼)</button>
+                    <button onclick="createNewNode('fc-arrow', '►')" class="p-2 bg-slate-100 text-slate-700 rounded text-xs font-bold hover:bg-slate-200 transition border border-slate-300">Kanan (►)</button>
+                    <button onclick="createNewNode('fc-arrow', '◄')" class="p-2 bg-slate-100 text-slate-700 rounded text-xs font-bold hover:bg-slate-200 transition border border-slate-300">Kiri (◄)</button>
+                    <button onclick="createNewNode('fc-arrow', '▲')" class="p-2 bg-slate-100 text-slate-700 rounded text-xs font-bold hover:bg-slate-200 transition border border-slate-300">Atas (▲)</button>
+                </div>
+            </div>
+            <hr class="border-slate-150">
+            <div>
+                <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Backup Lokal</h3>
+                <div class="flex gap-2">
+                    <button onclick="exportJSON()" class="flex-1 p-2 bg-slate-100 text-slate-700 text-[11px] rounded font-semibold hover:bg-slate-200 transition">Ekspor JSON</button>
+                    <button onclick="document.getElementById('importFile').click()" class="flex-1 p-2 bg-slate-100 text-slate-700 text-[11px] rounded font-semibold hover:bg-slate-200 transition">Impor JSON</button>
+                </div>
+                <input type="file" id="importFile" class="hidden" accept=".json" onchange="importJSON(this)">
+                <button onclick="clearStorage()" class="w-full mt-2 p-1 text-center text-red-400 hover:text-red-600 text-[10px] font-medium transition">Hapus Semua Flow (Kanvas Kosong)</button>
+            </div>
+        </aside>
+
+        <main class="p-3 lg:p-4 flex-grow overflow-x-hidden">
+            <div id="canvas-wrapper">
+                <div id="canvas">
+                    <div id="swimlane-header-container" class="sticky top-0 flex text-center text-xs font-black text-slate-700 border-b border-slate-200 bg-slate-100/95 backdrop-blur-sm z-20 shadow-sm">
+                        </div>
+
+                    <div id="swimlane-lines-container" class="w-full">
+                        </div>
+
+                    <div id="flow-nodes-container"></div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        // Data Kolom Awal
+        let swimlanesData = [
+            { id: "col-1", text: "1. HRD (HUMAN RESOURCE DEPT)" },
+            { id: "col-2", text: "2. USER / MANAJER OPERASIONAL" },
+            { id: "col-3", text: "3. PENDAMPING / SUPERVISOR / CM" },
+            { id: "col-4", text: "4. KEUANGAN & DIREKSI" }
+        ];
+
+        // Riwayat Undo State
+        let historyStack = [];
+
+        // Alur Kerja SOP Asli Terintegrasi (Data Master Cetakan Pertama)
+        const homecareFlowData = [
+            { type: "fc-terminal", text: "Mulai Siklus HR Homecare", x: 30, y: 60 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 120 },
+            { type: "fc-process", text: "<b>[REKRUTMEN]</b><br>HR Open Lowongan Kerja<br><span class='text-[10px] text-slate-500'>(Glints, WA, Email, Instagram)</span>", x: 30, y: 150 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 225 },
+            { type: "fc-process", text: "HR Melakukan Seleksi<br>Berkas Administrasi Masuk", x: 30, y: 255 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 330 },
+            { type: "fc-process", text: "HR Menginput Data Pelamar<br>ke Database Pelamar", x: 30, y: 360 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 435 },
+            { type: "fc-process", text: "HR Melakukan Screening Awal<br>(Kualifikasi Klinis/Non-Klinis)", x: 30, y: 465 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 540 },
+            { type: "fc-process", text: "HR Melakukan Psikotest & Ujian<br><span class='text-[10px] text-slate-500'>(IQ, MBTI & Studi Kasus Medis)</span>", x: 30, y: 570 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 645 },
+            { type: "fc-process", text: "HR Merekap Hasil Test<br>ke Sistem Komparasi", x: 30, y: 675 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 750 },
+            { type: "fc-process", text: "HR Mengundang Pelamar Unggul<br>untuk Wawancara (Online/Offline)", x: 30, y: 780 },
+            { type: "fc-arrow", text: "►", x: 252, y: 785 },
+            { type: "fc-process", text: "Interview Klinis & Kompetensi<br>Bersama <b>Manajer Operasional</b>", x: 300, y: 780 },
+            { type: "fc-arrow", text: "▼", x: 388, y: 855 },
+            { type: "fc-decision", text: "Keputusan Interview:<br>Apakah Pelamar Diterima?", x: 300, y: 885 },
+            { type: "fc-arrow", text: "◄ TIDAK", x: 252, y: 890 },
+            { type: "fc-terminal", text: "Pelamar Ditolak / Selesai", x: 30, y: 895 },
+            { type: "fc-arrow", text: "▼ YA", x: 388, y: 975 },
+            { type: "fc-decision", text: "Penentuan Hubungan Kontrak", x: 300, y: 1005 },
+            { type: "fc-arrow", text: "◄ Dokumentasi", x: 252, y: 1010 },
+            { type: "fc-process", text: "Penyusunan Kontrak:<br>• Kontrak Pegawai Tetap<br>• Kontrak Per Pasien (Freelance)", x: 30, y: 1005 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 1100 },
+            { type: "fc-process", text: "<b>[ONBOARDING]</b><br>HR Mengundang Kandidat & Memberikan Pengenalan Homecare", x: 30, y: 1130 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 1225 },
+            { type: "fc-process", text: "Pemaparan Orientasi Klasikal:<br><span class='text-[10px] text-left block'>• Profil, Visi, Misi & Budaya<br>• Aturan Kerja & Standar Layanan</span>", x: 30, y: 1255 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 1350 },
+            { type: "fc-process", text: "<b>[TRAINING]</b><br>Pelamar Mengikuti Pelatihan Teknis<br>Klasikal Medis/Non-Medis", x: 30, y: 1380 },
+            { type: "fc-arrow", text: "►", x: 252, y: 1385 },
+            { type: "fc-process", text: "Orientasi Lapangan ke Pasien<br><span class='text-[10px] text-slate-500'>(Didampingi Petugas Senior / Spv)</span>", x: 570, y: 1380 },
+            { type: "fc-arrow", text: "▼", x: 658, y: 1455 },
+            { type: "fc-document", text: "Formulir Penilaian Hasil Orientasi<br>Diterbitkan oleh Pendamping", x: 570, y: 1485 },
+            { type: "fc-arrow", text: "◄ Kirim", x: 522, y: 1490 },
+            { type: "fc-decision", text: "Kelayakan Lapangan:<br>Apakah Layak Dilepas?", x: 300, y: 1485 },
+            { type: "fc-arrow", text: "▲ BELUM", x: 388, y: 1440 },
+            { type: "fc-process", text: "Pembinaan Tambahan &<br>Pendampingan Lapangan Ulang", x: 300, y: 1380 },
+            { type: "fc-arrow", text: "◄ LAYAK", x: 252, y: 1490 },
+            { type: "fc-process", text: "<b>3. PENEMPATAN PETUGAS</b><br>Penerbitan SK Penempatan ke Sektor Tugas Pasien Homecare", x: 30, y: 1485 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 1580 },
+            { type: "fc-process", text: "<b>4. PERFORMANCE MANAGEMENT</b><br>HR Menetapkan Matriks KPI Petugas<br><span class='text-[10px] text-slate-500'>(SLA Respon, Rating Pasien, Disiplin)</span>", x: 30, y: 1610 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 1705 },
+            { type: "fc-process", text: "Pengumpulan Form Penilaian Kerja & Realisasi KPI Berkala", x: 30, y: 1735 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 1830 },
+            { type: "fc-process", text: "HR Melakukan Rekapitulasi & Scoring Nilai Akhir Kinerja", x: 30, y: 1860 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 1955 },
+            { type: "fc-process", text: "HR Melakukan Analisis Deviasi Kinerja Karyawan", x: 30, y: 1985 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 2080 },
+            { type: "fc-decision", text: "Analisis Hasil Penilaian Kinerja:<br>Bagaimana Capaian Karyawan?", x: 30, y: 2110 },
+            { type: "fc-arrow", text: "► BURUK / DI BAWAH SLA", x: 252, y: 2115 },
+            { type: "fc-process", text: "<b>Evaluasi & Pembinaan</b><br>Pemberian Konseling, Coaching, atau Penerbitan Surat Peringatan (SP)", x: 300, y: 2110 },
+            { type: "fc-arrow", text: "▼", x: 388, y: 2200 },
+            { type: "fc-process", text: "Penyusunan Rencana Tindak Lanjut (RTL) / Performance Improvement Plan", x: 300, y: 2230 },
+            { type: "fc-arrow", text: "▼", x: 388, y: 2315 },
+            { type: "fc-process", text: "Pengembalian Petugas ke Layanan dengan Pemantauan Ketat", x: 300, y: 2345 },
+            { type: "fc-arrow", text: "◄ Selesai Pembinaan", x: 252, y: 2350 },
+            { type: "fc-arrow", text: "▼ BAIK / MEMENUHI SYARAT", x: 118, y: 2210 },
+            { type: "fc-process", text: "Pemberian Reward Kinerja & Pemeliharaan Petugas di Layanan Aktif", x: 30, y: 2345 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 2435 },
+            { type: "fc-process", text: "<b>5. COMP & BEN (PENGGAJIAN)</b><br>Petugas Melakukan Pengisian Link Absensi & Log Aktivitas Kunjungan", x: 30, y: 2465 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 2560 },
+            { type: "fc-process", text: "HR Merekap Data Absensi Berdasarkan Nama & Total Jam Kerja Riil", x: 30, y: 2590 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 2685 },
+            { type: "fc-process", text: "HR Rekonsiliasi & Krocek Data Valid dengan Case Manager Pasien", x: 30, y: 2715 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 2810 },
+            { type: "fc-process", text: "HR Mengisi Database Penggajian, Lembur, Insentif Kasus & Potongan", x: 30, y: 2840 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 2935 },
+            { type: "fc-document", text: "<b>[BENEFITS MANAGEMENT]</b><br>HR Menghitung Tunjangan, Klaim Medis, Dana Insentif & BPJS", x: 30, y: 2965 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 3060 },
+            { type: "fc-process", text: "HR Menyusun Draf Payroll Lengkap & Mengajukan ke Bagian Keuangan", x: 30, y: 3090 },
+            { type: "fc-arrow", text: "► Jurnal & Dana", x: 252, y: 3095 },
+            { type: "fc-process", text: "<b>Bagian Keuangan</b> Melakukan Verifikasi Anggaran Payroll", x: 840, y: 3090 },
+            { type: "fc-arrow", text: "▼", x: 928, y: 3175 },
+            { type: "fc-process", text: "Keuangan Mengeksekusi Transfer Gaji & Benefit Melalui Sistem Perbankan", x: 840, y: 3205 },
+            { type: "fc-arrow", text: "▼", x: 928, y: 3295 },
+            { type: "fc-document", text: "Keuangan Mengirimkan Slip Gaji Digital & Bukti Transfer ke Petugas", x: 840, y: 3325 },
+            { type: "fc-arrow", text: "◄ Notifikasi Berhasil", x: 792, y: 3330 },
+            { type: "fc-process", text: "Penerimaan Pendapatan Berkala & Pembaruan Status Keuangan Pegawai", x: 30, y: 3325 },
+            { type: "fc-arrow", text: "▼ PROSES ADMINISTRASI TAHUNAN / BERKALA", x: 118, y: 3415 },
+            { type: "fc-decision", text: "<b>6. OFFBOARDING TRIGGERS</b><br>Apakah Terjadi Kondisi Pemutusan Hubungan Kerja?", x: 30, y: 3485 },
+            { type: "fc-arrow", text: "► YA", x: 252, y: 3490 },
+            { type: "fc-process", text: "Karyawan Tetap Berdinas Aktif (Siklus Penggajian & KPI Berulang)", x: 300, y: 3485 },
+            { type: "fc-arrow", text: "▼ IDENTIFIKASI JALUR OFFBOARDING", x: 118, y: 3590 },
+            { type: "fc-decision", text: "Pilih Klasifikasi Offboarding:<br>Apa Penyebab Utama Hubungan Berakhir?", x: 30, y: 3630 },
+            { type: "fc-arrow", text: "▼ JALUR A: PENSIUN / RESIGN SUKARELA", x: 118, y: 3735 },
+            { type: "fc-process", text: "Pengajuan Surat Resign Resmi / Masuk Masa Batas Usia Pensiun", x: 30, y: 3775 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 3860 },
+            { type: "fc-process", text: "HR Mengadakan Exit Interview & Serah Terima Tugas (Handover)", x: 30, y: 3890 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 3975 },
+            { type: "fc-arrow", text: "► JALUR B: PHK / DISIPLINER / PENGURANGAN", x: 252, y: 3635 },
+            { type: "fc-process", text: "Sidang Komite Etik / Terjadi Pelanggaran Berat / Rasionalisasi Bisnis", x: 300, y: 3630 },
+            { type: "fc-arrow", text: "▼", x: 388, y: 3715 },
+            { type: "fc-process", text: "Penerbitan Surat Keputusan PHK Resmi oleh HR Berdasarkan Regulasi", x: 300, y: 3745 },
+            { type: "fc-arrow", text: "▼", x: 388, y: 3830 },
+            { type: "fc-process", text: "Pemberhentian Akses Internal Sistem & Penarikan Aset Medis Perusahaan", x: 300, y: 3860 },
+            { type: "fc-arrow", text: "▼ Otorisasi Hak Finansial", x: 388, y: 3945 },
+            { type: "fc-process", text: "<b>Perhitungan Hak Akhir</b><br>HR Menghitung Uang Pesangon, Uang Penghargaan Masa Kerja (UPMK) / Uang Pisah", x: 300, y: 3980 },
+            { type: "fc-arrow", text: "► Ajukan Validasi", x: 522, y: 3985 },
+            { type: "fc-process", text: "Direksi & Keuangan Menyetujui Anggaran Pengeluaran Akhir (Severance Package)", x: 840, y: 3980 },
+            { type: "fc-arrow", text: "▼", x: 928, y: 4065 },
+            { type: "fc-process", text: "Keuangan Mentransfer Dana Pesangon/Pensiun & Menerbitkan Bukti Potong Pajak", x: 840, y: 4095 },
+            { type: "fc-arrow", text: "◄ Konfirmasi Selesai", x: 792, y: 4100 },
+            { type: "fc-process", text: "HR Mengurus Penutupan/Pencairan BPJS Ketenagakerjaan (JHT/JP) Pegawai", x: 30, y: 4095 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 4180 },
+            { type: "fc-document", text: "Penerbitan Surat Keterangan Kerja Resmi (Paklaring) untuk Mantan Petugas", x: 30, y: 4210 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 4295 },
+            { type: "fc-process", text: "Pembersihan Data Aktif & Pengarsipan Berkas ke Database Dokumen Pasif", x: 30, y: 4325 },
+            { type: "fc-arrow", text: "▼", x: 118, y: 4410 },
+            { type: "fc-terminal", text: "Selesai (Hubungan Kerja Berakhir Resmi)", x: 30, y: 4440 }
+        ];
+
+        window.onload = function() {
+            loadFromLocalStorage();
+        };
+
+        // Rekam Status untuk Fungsi Undo
+        function recordState() {
+            if (historyStack.length > 25) historyStack.shift(); 
+            
+            const currentNodes = [];
+            document.querySelectorAll('.flow-node').forEach(node => {
+                currentNodes.push({
+                    type: Array.from(node.classList).find(c => c.startsWith('fc-')),
+                    text: node.querySelector('span').innerHTML,
+                    x: parseFloat(node.getAttribute('data-x')) || 0,
+                    y: parseFloat(node.getAttribute('data-y')) || 0,
+                    styleW: node.style.width,
+                    styleH: node.style.height,
+                    colorIdx: node.getAttribute('data-color-idx') || '0',
+                    customClass: node.className
+                });
+            });
+
+            historyStack.push({
+                swimlanes: JSON.parse(JSON.stringify(swimlanesData)),
+                nodes: currentNodes
+            });
+        }
+
+        function undo() {
+            if (historyStack.length === 0) {
+                alert("Tidak ada aksi yang dapat dibatalkan!");
+                return;
+            }
+            const previousState = historyStack.pop();
+            swimlanesData = previousState.swimlanes;
+            renderSwimlanes();
+            
+            document.getElementById('flow-nodes-container').innerHTML = '';
+            previousState.nodes.forEach(n => {
+                appendNodeToCanvas(n.type, n.text, n.x, n.y, n.styleW, n.styleH, n.colorIdx, n.customClass);
+            });
+        }
+
+        // Render Kolom
+        function renderSwimlanes() {
+            const headerContainer = document.getElementById('swimlane-header-container');
+            const linesContainer = document.getElementById('swimlane-lines-container');
+            
+            headerContainer.innerHTML = '';
+            linesContainer.innerHTML = '';
+            
+            const colWidthPercent = 100 / swimlanesData.length;
+            
+            swimlanesData.forEach((lane, index) => {
+                const headerCol = document.createElement('div');
+                headerCol.className = 'py-3 swimlane-header-col font-bold border-l border-slate-200 first:border-l-0 text-slate-700 bg-slate-50 transition-colors duration-150';
+                headerCol.style.width = `${colWidthPercent}%`;
+                headerCol.id = lane.id;
+                
+                headerCol.innerHTML = `
+                    <div class="node-actions flex items-center absolute right-2 top-1.5 bg-white/80 rounded px-1 shadow-sm border border-slate-100">
+                        <button onclick="changeHeaderColor('${lane.id}')" class="text-slate-400 hover:text-indigo-600 mx-1" title="Ubah Warna"><i class="fa-solid fa-palette"></i></button>
+                        <button onclick="deleteSwimlane('${lane.id}')" class="text-slate-400 hover:text-red-500 mx-1" title="Hapus Kolom"><i class="fa-solid fa-trash-can"></i></button>
+                    </div>
+                    <span class="w-full inline-block px-2 outline-none text-[11px] sm:text-xs tracking-tight" contenteditable="true" onfocus="recordState()" onblur="updateSwimlaneText('${lane.id}', this.innerHTML)">${lane.text}</span>
+                `;
+                headerContainer.appendChild(headerCol);
+                
+                const lineCol = document.createElement('div');
+                lineCol.className = `border-r border-slate-200/60 h-full ${index % 2 === 1 ? 'bg-slate-50/5' : ''}`;
+                lineCol.style.width = `${colWidthPercent}%`;
+                linesContainer.appendChild(lineCol);
+            });
+        }
+
+        function updateSwimlaneText(id, newText) {
+            let lane = swimlanesData.find(l => l.id === id);
+            if(lane) lane.text = newText;
+        }
+
+        function createNewSwimlane() {
+            recordState();
+            const newId = `col-${Date.now()}`;
+            swimlanesData.push({
+                id: newId,
+                text: `${swimlanesData.length + 1}. KOLOM BARU`
+            });
+            renderSwimlanes();
+        }
+
+        function deleteSwimlane(id) {
+            if(swimlanesData.length <= 1) {
+                alert("Gagal menghapus! Papan kerja memerlukan minimal 1 buah kolom manajemen.");
+                return;
+            }
+            if(confirm("Apakah Anda yakin ingin menghapus kolom manajemen ini?")) {
+                recordState();
+                swimlanesData = swimlanesData.filter(lane => lane.id !== id);
+                renderSwimlanes();
+            }
+        }
+
+        function changeHeaderColor(id) {
+            recordState();
+            const colEl = document.getElementById(id);
+            const classes = ['bg-slate-50', 'bg-emerald-50/70', 'bg-indigo-50/70', 'bg-amber-50/70'];
+            let idx = parseInt(colEl.getAttribute('data-color-idx') || '0');
+            
+            colEl.className = colEl.className.replace(/bg-\S+/g, '').trim();
+            colEl.classList.add(classes[idx % classes.length]);
+            colEl.setAttribute('data-color-idx', idx + 1);
+        }
+
+        // Tambah Objek / Simbol ke Kanvas
+        function appendNodeToCanvas(type, text, x, y, width = null, height = null, colorIdx = null, fullClass = null) {
+            const container = document.getElementById('flow-nodes-container');
+            const canvas = document.getElementById('canvas');
+            
+            const node = document.createElement('div');
+            node.className = fullClass ? fullClass : `flow-node ${type}`;
+            node.style.transform = `translate(${x}px, ${y}px)`;
+            node.setAttribute('data-x', x);
+            node.setAttribute('data-y', y);
+            
+            if (width) node.style.width = width;
+            if (height) node.style.height = height;
+            if (colorIdx) node.setAttribute('data-color-idx', colorIdx);
+
+            let nodeContent = `
+                <div class="node-actions flex items-center bg-white/90 rounded border border-slate-100 p-0.5 shadow-sm">
+                    <button onclick="changeNodeColor(this)" class="text-slate-400 hover:text-indigo-600 mx-0.5" title="Ganti Warna"><i class="fa-solid fa-palette"></i></button>
+                    <button onclick="removeNode(this)" class="text-slate-400 hover:text-red-500 mx-0.5" title="Hapus"><i class="fa-solid fa-trash-can"></i></button>
+                </div>
+                <span class="w-full text-center text-[10.5px] leading-tight outline-none" contenteditable="true" onfocus="recordState()">${text}</span>
+            `;
+            
+            if(type === 'fc-arrow') {
+                nodeContent = `
+                    <div class="node-actions flex items-center bg-white/90 rounded border border-slate-100 p-0.5 shadow-sm" style="top: -22px; right: -2px;">
+                        <button onclick="removeNode(this)" class="text-slate-400 hover:text-red-500 mx-0.5" title="Hapus Panah"><i class="fa-solid fa-trash-can"></i></button>
+                    </div>
+                    <span class="text-slate-700 text-sm font-black select-none cursor-pointer outline-none" contenteditable="true" onfocus="recordState()">${text}</span>
+                `;
+            }
+
+            node.innerHTML = nodeContent;
+            container.appendChild(node);
+            
+            if (y > canvas.clientHeight - 200) {
+                canvas.style.minHeight = (y + 400) + 'px';
+            }
+        }
+
+        function createNewNode(type, defaultText) {
+            recordState();
+            const wrapper = document.getElementById('canvas-wrapper');
+            const scrollY = wrapper.scrollTop + 80;
+            const scrollX = wrapper.scrollLeft + 60;
+            appendNodeToCanvas(type, defaultText, scrollX, scrollY);
+        }
+
+        function removeNode(btn) {
+            recordState();
+            btn.closest('.flow-node').remove();
+        }
+
+        function changeNodeColor(btn) {
+            recordState();
+            const node = btn.closest('.flow-node');
+            if (node.classList.contains('fc-arrow')) return;
+            
+            const colors = ['bg-white border-emerald-500 text-emerald-900', 'bg-blue-50 border-blue-500 text-blue-900', 'bg-rose-50 border-rose-500 text-rose-900', 'bg-slate-800 border-slate-900 text-white'];
+            let currentIdx = parseInt(node.getAttribute('data-color-idx') || '0');
+            
+            node.className = node.className.replace(/bg-\S+|border-\S+|text-\S+/g, '').trim();
+            node.className += ` ${colors[currentIdx % colors.length]}`;
+            node.setAttribute('data-color-idx', currentIdx + 1);
+        }
+
+        // Engine Interact.js untuk Dragging
+        interact('.flow-node')
+            .draggable({
+                inertia: false,
+                listeners: {
+                    start(event) {
+                        recordState();
+                    },
+                    move (event) {
+                        const target = event.target;
+                        const x = (parseFloat(target.getAttribute('data-x')) || 0) + event.dx;
+                        const y = (parseFloat(target.getAttribute('data-y')) || 0) + event.dy;
+
+                        target.style.transform = `translate(${x}px, ${y}px)`;
+                        target.setAttribute('data-x', x);
+                        target.setAttribute('data-y', y);
+
+                        const canvas = document.getElementById('canvas');
+                        if (y > canvas.clientHeight - 200) {
+                            canvas.style.minHeight = (y + 450) + 'px';
+                        }
+                    }
+                }
+            });
+
+        // Penyimpanan Data Lokal
+        function saveToLocalStorage() {
+            const currentNodes = [];
+            document.querySelectorAll('.flow-node').forEach(node => {
+                currentNodes.push({
+                    type: Array.from(node.classList).find(c => c.startsWith('fc-')),
+                    text: node.querySelector('span').innerHTML,
+                    x: parseFloat(node.getAttribute('data-x')) || 0,
+                    y: parseFloat(node.getAttribute('data-y')) || 0,
+                    styleW: node.style.width,
+                    styleH: node.style.height,
+                    colorIdx: node.getAttribute('data-color-idx') || '0',
+                    customClass: node.className
+                });
+            });
+
+            const packageData = {
+                swimlanes: swimlanesData,
+                nodes: currentNodes
+            };
+
+            localStorage.setItem('homecare_hr_flow_v10', JSON.stringify(packageData));
+        }
+
+        function loadFromLocalStorage() {
+            const saved = localStorage.getItem('homecare_hr_flow_v10');
+            if (saved) {
+                try {
+                    const parsed = JSON.parse(saved);
+                    swimlanesData = parsed.swimlanes;
+                    renderSwimlanes();
+                    
+                    document.getElementById('flow-nodes-container').innerHTML = '';
+                    parsed.nodes.forEach(n => {
+                        appendNodeToCanvas(n.type, n.text, n.x, n.y, n.styleW, n.styleH, n.colorIdx, n.customClass);
+                    });
+                    return;
+                } catch(e) { console.error("Gagal load data lokal, menggunakan default...", e); }
+            }
+            
+            // Default load data master cetakan awal jika lokal storage kosong
+            renderSwimlanes();
+            homecareFlowData.forEach(nodeData => {
+                appendNodeToCanvas(nodeData.type, nodeData.text, nodeData.x, nodeData.y);
+            });
+        }
+
+        // REVISI UTAMA: Mengosongkan kanvas total & menghapus flow dari memori
+        function clearStorage() {
+            if(confirm("Apakah Anda ingin MENGHAPUS BERSIH seluruh alur flow dan menyisakan kanvas kosong baru?")) {
+                recordState();
+                
+                // Bersihkan kontainer node di UI
+                document.getElementById('flow-nodes-container').innerHTML = '';
+                
+                // Kosongkan tinggi kanvas kembali normal
+                document.getElementById('canvas').style.minHeight = '1200px';
+                
+                // Simpan keadaan kosong ke local storage agar persisten saat di-refresh
+                saveToLocalStorage();
+                alert("Kanvas berhasil dikosongkan total!");
+            }
+        }
+
+        function exportJSON() {
+            saveToLocalStorage();
+            const saved = localStorage.getItem('homecare_hr_flow_v10');
+            const blob = new Blob([saved], {type: "application/json"});
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `backup_SOP_HR_Homecare_${new Date().toISOString().slice(0,10)}.json`;
+            a.click();
+        }
+
+        function importJSON(input) {
+            const file = input.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    JSON.parse(e.target.result);
+                    localStorage.setItem('homecare_hr_flow_v10', e.target.result);
+                    loadFromLocalStorage();
+                    alert("Berkas cadangan JSON berhasil diimpor!");
+                } catch(err) {
+                    alert("Gagal mengurai file. Pastikan struktur berkas JSON valid.");
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        // Ekspor PDF Berhalaman Rapi Ukuran A4
+        function downloadPDF() {
+            const { jsPDF } = window.jspdf;
+            const canvasElement = document.getElementById('canvas');
+            
+            canvasElement.classList.add('exporting');
+            
+            setTimeout(() => {
+                html2canvas(canvasElement, { 
+                    backgroundColor: '#ffffff', 
+                    scale: 2, 
+                    useCORS: true 
+                }).then(imageCanvas => {
+                    const imgData = imageCanvas.toDataURL('image/png');
+                    
+                    const imgWidth = imageCanvas.width;
+                    const imgHeight = imageCanvas.height;
+                    
+                    const pdfPageWidth = 210; 
+                    const pdfPageHeight = 297; 
+                    
+                    const scaledImgHeight = (imgHeight * pdfPageWidth) / imgWidth;
+                    
+                    const doc = new jsPDF('p', 'mm', 'a4');
+                    
+                    let positionY = 0; 
+                    let pageLeft = scaledImgHeight; 
+                    
+                    doc.addImage(imgData, 'PNG', 0, positionY, pdfPageWidth, scaledImgHeight);
+                    pageLeft -= pdfPageHeight;
+                    
+                    while (pageLeft > 0) {
+                        positionY -= pdfPageHeight; 
+                        doc.addPage();
+                        doc.addImage(imgData, 'PNG', 0, positionY, pdfPageWidth, scaledImgHeight);
+                        pageLeft -= pdfPageHeight;
+                    }
+                    
+                    doc.save('SOP_HR_Homecare_E2E_MultiPage.pdf');
+                    canvasElement.classList.remove('exporting');
+                }).catch((err) => {
+                    console.error(err);
+                    canvasElement.classList.remove('exporting');
+                });
+            }, 250);
+        }
+
+        // Ekspor Gambar PNG Panjang
+        function downloadCanvas() {
+            const canvasElement = document.getElementById('canvas');
+            canvasElement.classList.add('exporting');
+            
+            setTimeout(() => {
+                html2canvas(canvasElement, { 
+                    backgroundColor: '#ffffff', 
+                    scale: 2, 
+                    useCORS: true 
+                }).then(imageCanvas => {
+                    const link = document.createElement('a');
+                    link.download = 'SOP_HR_Homecare_E2E.png';
+                    link.href = imageCanvas.toDataURL('image/png');
+                    link.click();
+                    canvasElement.classList.remove('exporting');
+                }).catch(() => canvasElement.classList.remove('exporting'));
+            }, 200);
+        }
+    </script>
+</body>
+</html>
